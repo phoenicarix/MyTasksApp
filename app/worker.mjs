@@ -26,7 +26,12 @@ export default {
        !(state.trash??[]).every(x=>x&&taskValid(x.task)&&Number.isInteger(x.index)))return reply({},400);
     const existing=await db.prepare('SELECT revision,data FROM planner_board WHERE id=1').first();
     if((existing?.revision??0)!==rev)return reply({},409);
-    stampTasks(state,existing?JSON.parse(existing.data):{tasks:[]},new Date().toISOString());
+    const previous=existing?JSON.parse(existing.data):{tasks:[]};
+    if (JSON.stringify(previous.tasks)!==JSON.stringify(state.tasks) ||
+        JSON.stringify(previous.trash)!==JSON.stringify(state.trash)) {
+      stampTasks(state,previous,new Date().toISOString());
+    }
+    state.reportGerman=Object.fromEntries(Object.entries(state.reportGerman??previous.reportGerman??{}).filter(([key,value])=>typeof value==='string'));
     const data=JSON.stringify(state);
     if(new TextEncoder().encode(data).length>524288)return reply({},413);
     const stmt=rev===0?db.prepare('INSERT OR IGNORE INTO planner_board VALUES(1,1,?)').bind(data):
