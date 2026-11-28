@@ -24,11 +24,14 @@ export default {
     if(!Number.isSafeInteger(rev)||rev<0||!state||!Array.isArray(state.tasks)||!state.tasks.every(taskValid)||
        !Number.isSafeInteger(state.next)||state.next<1||!Array.isArray(state.trash??[])||
        !(state.trash??[]).every(x=>x&&taskValid(x.task)&&Number.isInteger(x.index)))return reply({},400);
+    const existing=await db.prepare('SELECT revision,data FROM planner_board WHERE id=1').first();
+    if((existing?.revision??0)!==rev)return reply({},409);
+    stampTasks(state,existing?JSON.parse(existing.data):{tasks:[]},new Date().toISOString());
     const data=JSON.stringify(state);
     if(new TextEncoder().encode(data).length>524288)return reply({},413);
     const stmt=rev===0?db.prepare('INSERT OR IGNORE INTO planner_board VALUES(1,1,?)').bind(data):
       db.prepare('UPDATE planner_board SET revision=revision+1,data=? WHERE id=1 AND revision=?').bind(data,rev);
     const result=await stmt.run();
-    return result.meta.changes===1?reply({revision:rev+1}):reply({},409);
+    return result.meta.changes===1?reply({revision:rev+1,state}):reply({},409);
   }
 };
