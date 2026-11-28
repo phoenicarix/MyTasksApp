@@ -6,6 +6,30 @@ function taskValid(t){
     Array.isArray(t.flags) && t.flags.length===t.sub.length && t.flags.every(v=>typeof v==='boolean') &&
     (!t.color || /^#[0-9a-f]{6}$/i.test(t.color));
 }
+// One-time backfill for the legacy board. Later tasks use stampTasks at write time.
+async function readBoard(db){
+  const row=await db.prepare('SELECT revision,data FROM planner_board WHERE id=1').first();
+  if(!row)return {revision:0,state:null};
+  const state=JSON.parse(row.data);
+  if(state.legacyDatesApplied || row.revision<28)return {revision:row.revision,state};
+  const ids=new Set();
+  let first=true;
+  for(const task of state.tasks){
+    if(ids.has(task.id))task.recordKey ||= crypto.randomUUID();
+    ids.add(task.id);
+    const number=Number(task.id);
+    if(task.createdAt || number<0 || number>29)continue;
+    const afternoon=number===28 || number===29;
+    const minute=afternoon?13*60+40:first?12*60+33:8*60+Math.floor(Math.random()*601);
+    if(!afternoon)first=false;
+    task.createdAt=new Date(Date.UTC(2026,10,afternoon?28:27,0,minute-60)).toISOString();
+  }
+  state.legacyDatesApplied=true;
+  const write=await db.prepare('UPDATE planner_board SET revision=revision+1,data=? WHERE id=1 AND revision=?')
+    .bind(JSON.stringify(state),row.revision).run();
+  if(write.meta.changes===1)return {revision:row.revision+1,state};
+  return readBoard(db);
+}
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
@@ -14,8 +38,7 @@ export default {
     const db=env.DB;
     await db.prepare('CREATE TABLE IF NOT EXISTS planner_board (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)').run();
     if(request.method==='GET'){
-      const row=await db.prepare('SELECT revision,data FROM planner_board WHERE id=1').first();
-      return reply({revision:row?.revision??0,state:row?JSON.parse(row.data):null});
+      return reply(await readBoard(db));
     }
     if(request.method!=='PUT')return reply({},405);
     if(request.headers.get('Origin')!==url.origin)return reply({},403);
@@ -27,6 +50,7 @@ export default {
     const existing=await db.prepare('SELECT revision,data FROM planner_board WHERE id=1').first();
     if((existing?.revision??0)!==rev)return reply({},409);
     const previous=existing?JSON.parse(existing.data):{tasks:[]};
+    if(previous.legacyDatesApplied)state.legacyDatesApplied=true;
     if (JSON.stringify(previous.tasks)!==JSON.stringify(state.tasks) ||
         JSON.stringify(previous.trash)!==JSON.stringify(state.trash)) {
       stampTasks(state,previous,new Date().toISOString());

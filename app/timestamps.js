@@ -1,7 +1,7 @@
 function stampTasks(state, previous, now) {
   const fields = ['title','g','need','sub','res','flags','done'];
   const collect = board => [...board.tasks, ...(board.trash || []).map(entry => entry.task)];
-  const idOf = task => String(task.id).replace(/^P/, '');
+  const idOf = task => task.recordKey || String(task.id).replace(/^P/, '');
   const oldTasks = new Map(collect(previous).map(task => [idOf(task), task]));
   const activeGroups = board => new Map(board.tasks.map(task => [idOf(task), task.g]));
   const oldGroups = activeGroups(previous), newGroups = activeGroups(state);
